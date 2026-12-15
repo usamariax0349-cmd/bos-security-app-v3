@@ -89,6 +89,18 @@ with each other even though they share one server and one DB.
   behavior is a no-op at desktop width, and the Licences/Compliance table's
   8 columns stack into labeled cards instead of only fitting via sideways
   scrolling.
+- **`test_guard_leave_request.py`** — the guard-facing "Request time off
+  (multiple days)" flow, added because the only way to put in a long leave
+  span was tapping through the single-day availability picker one day at a
+  time. Covers the new `/api/guard/leave` endpoints: submitting a date range
+  creates exactly one record (not one per day), a later range that overlaps
+  an earlier one replaces it instead of leaving a stale duplicate behind, an
+  end date before the start date is rejected, a guard can cancel their own
+  leave but gets a 404 trying to cancel another guard's by guessing its id,
+  the range shows up through the existing `/api/guard/availability` read
+  path, and — at the browser level — submitting a range through the actual
+  "My Availability" UI shows up in the guard's "Your Upcoming Time Off"
+  list.
 
 ## What's deliberately not covered
 

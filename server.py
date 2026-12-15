@@ -3070,6 +3070,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'confirmed_at': guard['availability_confirmed_at'] if guard else None,
                                 'leave': leave}); return
 
+            if path == '/api/guard/leave':
+                db = get_db()
+                today = datetime.now().strftime('%Y-%m-%d')
+                rows = RL(db.execute('''SELECT * FROM guard_leave WHERE guard_id=? AND end_date>=?
+                                        ORDER BY start_date''', (gsx['guard_id'], today)).fetchall())
+                db.close()
+                self.send_json(rows); return
+
             if path == '/api/guard/messages':
                 db = get_db()
                 # "Clear Chat" hides history from the guard's own view without
@@ -4189,6 +4197,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                   f"{date}: {data['mode']}" + (f" from {data.get('available_from')}" if data['mode']=='partial' else ''))
             db.commit(); db.close()
             self.send_json({'ok':True}); return
+
+        # Self-service leave over a date RANGE — e.g. a month off — instead of
+        # the day-by-day picker above, which would otherwise need one tap per
+        # day for anything longer than a week or two. Same guard_leave table
+        # and 'Fixed Leave' type the admin side already writes, so both show
+        # up identically everywhere availability is read (the roster board,
+        # the admin Leave subtab, shift-conflict checks).
+        if path == '/api/guard/leave':
+            for f in ('start_date','end_date'):
+                if not data.get(f): self.err(f'{f} required'); return
+            if data['end_date'] < data['start_date']:
+                self.err('End date must be on or after the start date'); return
+            db = get_db()
+            # Same "replace wholesale" simplification as the single-day
+            # picker — clears any day-by-day entries this range now covers,
+            # rather than leaving stray overlapping records behind.
+            db.execute('DELETE FROM guard_leave WHERE guard_id=? AND start_date<=? AND end_date>=?',
+                       (gsx['guard_id'], data['end_date'], data['start_date']))
+            lid = str(uuid.uuid4())
+            db.execute('''INSERT INTO guard_leave (id,guard_id,leave_type,start_date,end_date,notes)
+                          VALUES (?,?,?,?,?,?)''',
+                       (lid, gsx['guard_id'], 'Fixed Leave', data['start_date'], data['end_date'],
+                        (data.get('notes') or '').strip()[:500]))
+            audit(db, {'admin_id':gsx['guard_id'],'name':gsx['name']}, 'GUARD_LEAVE_REQUEST',
+                  f"{data['start_date']}~{data['end_date']}")
+            db.commit()
+            row = R(db.execute('SELECT * FROM guard_leave WHERE id=?', (lid,)).fetchone())
+            db.close(); self.send_json(row, 201); return
 
         # Just refreshes the "last updated" signal the admin board uses to
         # flag stale data, without writing a leave record.
@@ -5655,6 +5691,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             db = get_db()
             db.execute('DELETE FROM feature_flags WHERE key=?', (m.group(1),))
             audit(db, s, 'FEATURE_FLAG_DELETE', m.group(1)); db.commit(); db.close()
+            self.send_json({'ok':True}); return
+
+        # A guard cancelling their own self-requested leave — scoped to their
+        # own record only (never trust the ID alone; a guard could otherwise
+        # cancel anyone's leave just by guessing another row's id).
+        m = re.match(r'^/api/guard/leave/([^/]+)$', path)
+        if m:
+            gsx = self.require_guard()
+            if gsx is None: return
+            db = get_db()
+            row = R(db.execute('SELECT guard_id FROM guard_leave WHERE id=?', (m.group(1),)).fetchone())
+            if not row or row['guard_id'] != gsx['guard_id']:
+                db.close(); self.err('Leave record not found', 404); return
+            db.execute('DELETE FROM guard_leave WHERE id=?', (m.group(1),))
+            audit(db, {'admin_id':gsx['guard_id'],'name':gsx['name']}, 'GUARD_LEAVE_CANCEL', m.group(1))
+            db.commit(); db.close()
             self.send_json({'ok':True}); return
 
         s = self.require_admin('manager')

@@ -1490,7 +1490,8 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
       <p id="gavail-updated" style="font-size:11px;color:rgba(255,255,255,.4);text-align:center;margin:8px 0 14px"></p>
       <button class="nav-btn nav-next" data-i18n="confirm_no_changes" style="width:100%;margin-bottom:16px" onclick="gaConfirmNoChanges()">✓ Nothing's changed — confirm as-is</button>
       <div id="gavail-days"></div>
-      <button class="nav-btn nav-back" data-i18n="back_to_menu" style="width:100%;margin-top:16px" onclick="showModeMenu()">← Back to Menu</button>
+      <button class="nav-btn nav-back" data-i18n="leave_request_link" style="width:100%;margin-top:16px" onclick="startLeaveRequestFlow()">📅 Request time off (multiple days)</button>
+      <button class="nav-btn nav-back" data-i18n="back_to_menu" style="width:100%;margin-top:10px" onclick="showModeMenu()">← Back to Menu</button>
     </div>
 
     <!-- My Availability: edit one day -->
@@ -1504,6 +1505,23 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
       <label class="gavm-opt"><input type="radio" name="gae-mode" value="off" onchange="gaeSync()"><span><strong data-i18n="avail_unavailable">Unavailable all day</strong><br><small data-i18n="avail_unavailable_sub">Won't be offered shifts this day</small></span></label>
       <button class="nav-btn nav-next" data-i18n="save_btn" style="width:100%;margin-top:16px" onclick="gaeSave()">Save</button>
       <button class="nav-btn nav-back" data-i18n="cancel_btn" style="width:100%;margin-top:10px" onclick="showGuardCard('step-availability')">← Cancel</button>
+    </div>
+
+    <!-- My Availability: request leave over a date range (instead of one day
+         at a time) — e.g. annual leave or a trip of a month or more. -->
+    <div class="guard-card as-sheet hidden" id="step-leave-request">
+      <div class="step-title" data-i18n="leave_request_title">📅 Request Time Off</div>
+      <p style="font-size:12.5px;color:rgba(255,255,255,.6);margin:-6px 0 16px" data-i18n="leave_request_sub">For a longer stretch off (annual leave, a trip) — this sets every day in the range as Unavailable in one go, instead of one by one.</p>
+      <label class="form-label" data-i18n="leave_start_date" style="color:rgba(255,255,255,.7)">Start Date</label>
+      <input type="date" id="glv-start" class="form-control" style="margin-bottom:12px">
+      <label class="form-label" data-i18n="leave_end_date" style="color:rgba(255,255,255,.7)">End Date</label>
+      <input type="date" id="glv-end" class="form-control" style="margin-bottom:12px">
+      <label class="form-label" data-i18n="leave_notes_label" style="color:rgba(255,255,255,.7)">Reason (optional)</label>
+      <textarea id="glv-notes" class="form-control" rows="2" data-i18n-placeholder="leave_notes_placeholder" placeholder="e.g. Annual leave, family trip" style="margin-bottom:14px"></textarea>
+      <button class="nav-btn nav-next" data-i18n="leave_submit_btn" style="width:100%;margin-bottom:16px" onclick="submitLeaveRequest()">Submit Request</button>
+      <div class="step-title" style="font-size:14px" data-i18n="leave_upcoming_title">Your Upcoming Time Off</div>
+      <div id="glv-list" style="margin:10px 0 16px"></div>
+      <button class="nav-btn nav-back" data-i18n="back_to_menu" style="width:100%;margin-top:4px" onclick="showGuardCard('step-availability')">← Back to Menu</button>
     </div>
 
     <!-- Messages -->
@@ -3470,6 +3488,17 @@ const TRANSLATIONS = {
     avail_free_from: "Free from a time", avail_free_from_sub: "Busy earlier, available after this",
     avail_unavailable: "Unavailable all day", avail_unavailable_sub: "Won't be offered shifts this day",
     save_btn: "Save", cancel_btn: "← Cancel",
+    leave_request_link: "📅 Request time off (multiple days)",
+    leave_request_title: "📅 Request Time Off",
+    leave_request_sub: "For a longer stretch off (annual leave, a trip) — this sets every day in the range as Unavailable in one go, instead of one by one.",
+    leave_start_date: "Start Date", leave_end_date: "End Date",
+    leave_notes_label: "Reason (optional)", leave_notes_placeholder: "e.g. Annual leave, family trip",
+    leave_submit_btn: "Submit Request",
+    leave_upcoming_title: "Your Upcoming Time Off", leave_none_on_file: "No upcoming time off on file",
+    leave_cancel_record: "Cancel", leave_cancel_confirm: "Cancel this time off? Those days go back to unconfirmed availability.",
+    leave_dates_required: "Start and end date are required",
+    leave_end_before_start: "End date must be on or after the start date",
+    leave_submitted_toast: "Time off requested",
     messages_title: "💬 Messages", msg_input_placeholder: "Type a message to the office...", send_btn: "Send",
     admin_login_link: "Admin Login",
     emergency_btn: "🆘 Emergency", panic_confirm_title: "🆘 Send Emergency Alert?",
@@ -3594,6 +3623,17 @@ const TRANSLATIONS = {
     avail_free_from: "एक समय से खाली", avail_free_from_sub: "पहले व्यस्त, इसके बाद उपलब्ध",
     avail_unavailable: "पूरे दिन अनुपलब्ध", avail_unavailable_sub: "इस दिन शिफ्ट की पेशकश नहीं की जाएगी",
     save_btn: "सहेजें", cancel_btn: "← रद्द करें",
+    leave_request_link: "📅 छुट्टी का अनुरोध करें (कई दिन)",
+    leave_request_title: "📅 छुट्टी का अनुरोध करें",
+    leave_request_sub: "लंबी छुट्टी के लिए (वार्षिक अवकाश, यात्रा) — यह पूरी अवधि के हर दिन को एक साथ अनुपलब्ध सेट कर देता है, एक-एक करके नहीं।",
+    leave_start_date: "शुरुआत की तारीख", leave_end_date: "समाप्ति की तारीख",
+    leave_notes_label: "कारण (वैकल्पिक)", leave_notes_placeholder: "जैसे वार्षिक अवकाश, पारिवारिक यात्रा",
+    leave_submit_btn: "अनुरोध भेजें",
+    leave_upcoming_title: "आपकी आगामी छुट्टियाँ", leave_none_on_file: "कोई आगामी छुट्टी दर्ज नहीं है",
+    leave_cancel_record: "रद्द करें", leave_cancel_confirm: "यह छुट्टी रद्द करें? ये दिन फिर से अपुष्ट उपलब्धता में चले जाएंगे।",
+    leave_dates_required: "शुरुआत और समाप्ति की तारीख आवश्यक है",
+    leave_end_before_start: "समाप्ति की तारीख शुरुआत की तारीख के बाद या उसी दिन होनी चाहिए",
+    leave_submitted_toast: "छुट्टी का अनुरोध भेज दिया गया",
     messages_title: "💬 संदेश", msg_input_placeholder: "कार्यालय को संदेश लिखें...", send_btn: "भेजें",
     admin_login_link: "एडमिन लॉगिन",
     emergency_btn: "🆘 आपातकाल", panic_confirm_title: "🆘 आपातकालीन अलर्ट भेजें?",
@@ -3714,6 +3754,17 @@ const TRANSLATIONS = {
     avail_free_from: "ایک وقت سے فارغ", avail_free_from_sub: "پہلے مصروف، اس کے بعد دستیاب",
     avail_unavailable: "پورا دن دستیاب نہیں", avail_unavailable_sub: "اس دن شفٹ کی پیشکش نہیں کی جائے گی",
     save_btn: "محفوظ کریں", cancel_btn: "→ منسوخ کریں",
+    leave_request_link: "📅 چھٹی کی درخواست دیں (متعدد دن)",
+    leave_request_title: "📅 چھٹی کی درخواست دیں",
+    leave_request_sub: "طویل چھٹی کے لیے (سالانہ چھٹی، سفر) — یہ پوری مدت کے ہر دن کو ایک ساتھ غیر دستیاب سیٹ کر دیتا ہے، ایک ایک کر کے نہیں۔",
+    leave_start_date: "شروع کی تاریخ", leave_end_date: "ختم ہونے کی تاریخ",
+    leave_notes_label: "وجہ (اختیاری)", leave_notes_placeholder: "مثلاً سالانہ چھٹی، خاندانی سفر",
+    leave_submit_btn: "درخواست بھیجیں",
+    leave_upcoming_title: "آپ کی آئندہ چھٹیاں", leave_none_on_file: "کوئی آئندہ چھٹی درج نہیں ہے",
+    leave_cancel_record: "منسوخ کریں", leave_cancel_confirm: "یہ چھٹی منسوخ کریں؟ یہ دن دوبارہ غیر تصدیق شدہ دستیابی میں چلے جائیں گے۔",
+    leave_dates_required: "شروع اور ختم ہونے کی تاریخ درکار ہے",
+    leave_end_before_start: "ختم ہونے کی تاریخ شروع کی تاریخ کے برابر یا اس کے بعد ہونی چاہیے",
+    leave_submitted_toast: "چھٹی کی درخواست بھیج دی گئی",
     messages_title: "💬 پیغامات", msg_input_placeholder: "دفتر کو پیغام لکھیں...", send_btn: "بھیجیں",
     admin_login_link: "ایڈمن لاگ ان",
     emergency_btn: "🆘 ہنگامی صورتحال", panic_confirm_title: "🆘 ہنگامی الرٹ بھیجیں؟",
@@ -3834,6 +3885,17 @@ const TRANSLATIONS = {
     avail_free_from: "متاح ابتداءً من وقت معين", avail_free_from_sub: "مشغول قبل ذلك، متاح بعده",
     avail_unavailable: "غير متاح طوال اليوم", avail_unavailable_sub: "لن يتم عرض مناوبات عليك هذا اليوم",
     save_btn: "حفظ", cancel_btn: "→ إلغاء",
+    leave_request_link: "📅 طلب إجازة (عدة أيام)",
+    leave_request_title: "📅 طلب إجازة",
+    leave_request_sub: "لإجازة أطول (إجازة سنوية، رحلة) — هذا يضبط كل يوم في هذه الفترة كـ«غير متاح» دفعة واحدة، بدلاً من يوم بيوم.",
+    leave_start_date: "تاريخ البدء", leave_end_date: "تاريخ الانتهاء",
+    leave_notes_label: "السبب (اختياري)", leave_notes_placeholder: "مثلاً إجازة سنوية، رحلة عائلية",
+    leave_submit_btn: "إرسال الطلب",
+    leave_upcoming_title: "إجازاتك القادمة", leave_none_on_file: "لا توجد إجازات قادمة مسجّلة",
+    leave_cancel_record: "إلغاء", leave_cancel_confirm: "إلغاء هذه الإجازة؟ ستعود هذه الأيام إلى توفر غير مؤكّد.",
+    leave_dates_required: "تاريخ البدء والانتهاء مطلوبان",
+    leave_end_before_start: "يجب أن يكون تاريخ الانتهاء في نفس تاريخ البدء أو بعده",
+    leave_submitted_toast: "تم إرسال طلب الإجازة",
     messages_title: "💬 الرسائل", msg_input_placeholder: "اكتب رسالة إلى المكتب...", send_btn: "إرسال",
     admin_login_link: "تسجيل دخول المسؤول",
     emergency_btn: "🆘 طوارئ", panic_confirm_title: "🆘 إرسال تنبيه طوارئ؟",
@@ -4738,7 +4800,7 @@ async function loadSitesForPortal(){
   try{ sitesData = await apiFetch('/api/sites'); }catch(e){ return; }
 }
 
-const GUARD_CARDS = ['step-0','step-id','step-myshifts','step-clockout','step-success','step-patrol','step-pay','step-incident','step-incident-success','step-availability','step-avail-edit','step-messages','step-photo'];
+const GUARD_CARDS = ['step-0','step-id','step-myshifts','step-clockout','step-success','step-patrol','step-pay','step-incident','step-incident-success','step-availability','step-avail-edit','step-leave-request','step-messages','step-photo'];
 function showGuardCard(id){
   GUARD_CARDS.forEach(cid=>document.getElementById(cid).classList.add('hidden'));
   document.getElementById(id).classList.remove('hidden');
@@ -5393,6 +5455,59 @@ async function gaConfirmNoChanges(){
     await guardApiFetch('/api/guard/availability/confirm',{method:'POST'});
     toast('Thanks — availability confirmed','success');
     loadGuardAvailability();
+  }catch(e){ toast(e.message,'error'); }
+}
+
+// ── Request leave over a date range — e.g. a month or more off — instead of
+// the day-by-day picker above, which needs one tap per day. ────────────────
+function startLeaveRequestFlow(){
+  document.getElementById('glv-start').value = '';
+  document.getElementById('glv-end').value = '';
+  document.getElementById('glv-notes').value = '';
+  showGuardCard('step-leave-request');
+  loadGuardLeaveList();
+}
+async function loadGuardLeaveList(){
+  const box = document.getElementById('glv-list');
+  box.innerHTML = `<div style="padding:4px 4px">${skelBlock(2, true)}</div>`;
+  try{
+    const rows = await guardApiFetch('/api/guard/leave');
+    if(!rows.length){
+      box.innerHTML = `<p style="font-size:12.5px;color:rgba(255,255,255,.4);text-align:center;padding:8px 0">${t('leave_none_on_file')}</p>`;
+      return;
+    }
+    box.innerHTML = rows.map(l=>`
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:8px;margin-bottom:8px">
+        <div style="min-width:0">
+          <div style="font-size:13px;font-weight:600"><span dir="ltr" style="unicode-bidi:isolate">${fmtDate(l.start_date)} – ${fmtDate(l.end_date)}</span></div>
+          ${l.notes?`<div style="font-size:12px;color:rgba(255,255,255,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(l.notes)}</div>`:''}
+        </div>
+        <button class="btn btn-sm btn-ghost" style="flex-shrink:0" onclick="cancelGuardLeaveRequest('${l.id}')">${t('leave_cancel_record')}</button>
+      </div>`).join('');
+  }catch(e){
+    box.innerHTML = `<p style="font-size:12.5px;color:rgba(255,255,255,.4);text-align:center;padding:8px 0">${t('leave_none_on_file')}</p>`;
+  }
+}
+async function submitLeaveRequest(){
+  const start = document.getElementById('glv-start').value;
+  const end = document.getElementById('glv-end').value;
+  const notes = document.getElementById('glv-notes').value.trim();
+  if(!start || !end){ toast(t('leave_dates_required'),'error'); return; }
+  if(end < start){ toast(t('leave_end_before_start'),'error'); return; }
+  try{
+    await guardApiFetch('/api/guard/leave',{method:'POST',body:JSON.stringify({start_date:start,end_date:end,notes})});
+    toast(t('leave_submitted_toast'),'success');
+    document.getElementById('glv-start').value = '';
+    document.getElementById('glv-end').value = '';
+    document.getElementById('glv-notes').value = '';
+    loadGuardLeaveList();
+  }catch(e){ toast(e.message,'error'); }
+}
+async function cancelGuardLeaveRequest(id){
+  if(!confirm(t('leave_cancel_confirm'))) return;
+  try{
+    await guardApiFetch(`/api/guard/leave/${id}`,{method:'DELETE'});
+    loadGuardLeaveList();
   }catch(e){ toast(e.message,'error'); }
 }
 
