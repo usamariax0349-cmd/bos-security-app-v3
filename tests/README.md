@@ -101,6 +101,16 @@ with each other even though they share one server and one DB.
   path, and — at the browser level — submitting a range through the actual
   "My Availability" UI shows up in the guard's "Your Upcoming Time Off"
   list.
+- **`test_guard_activity_audit.py`** — the admin "Audit Activity" tool on
+  the Guards tab (`GET /api/guards/client-inactivity-report`, `POST
+  /api/guards/bulk-deactivate`), for finding a stale roster entry without
+  trawling shift history by hand. Covers: a guard who's gone quiet on one
+  client and nowhere else shows up; one who worked that client inside the
+  cutoff window doesn't; one who's quiet on this client but still actively
+  working a *different* one is left alone rather than swept up with it; a
+  guard with no history at the client at all never appears; and that bulk
+  deactivation only flips the `active` flag (audited, and reversible via a
+  normal guard edit) rather than deleting anything, gated to manager role.
 
 ## What's deliberately not covered
 

@@ -1,4 +1,4 @@
-const CACHE = 'bos-v79';
+const CACHE = 'bos-v80';
 const SHELL = ['/', '/index.html'];
 const STATIC = [...SHELL, '/manifest.json', '/icon.svg', '/img/login-hero.jpg'];
 
