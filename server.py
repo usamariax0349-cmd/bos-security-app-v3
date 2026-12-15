@@ -3201,6 +3201,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rows = no_secrets_list(RL(db.execute('SELECT * FROM guards ORDER BY active DESC, name').fetchall()))
             db.close(); self.send_json(rows); return
 
+        # Roster-hygiene audit: active guards who've genuinely worked this
+        # client before (so this never flags someone unrelated to them) but
+        # haven't completed a shift there in the cutoff window — and, so a
+        # guard who's simply busy elsewhere isn't swept up with them, have no
+        # recent completed shift for any OTHER client either. "Worked" means
+        # an actual clock-out, not just a scheduled/missed shift.
+        if path == '/api/guards/client-inactivity-report':
+            s2 = self.require_admin('manager')
+            if not s2: return
+            client_name = qs.get('client_name', [''])[0].strip()
+            if not client_name: self.err('client_name required'); return
+            try: weeks = int(qs.get('weeks', ['8'])[0])
+            except ValueError: weeks = 8
+            weeks = max(1, min(52, weeks))
+            cutoff = (datetime.now() - timedelta(weeks=weeks)).strftime('%Y-%m-%d')
+            db = get_db()
+            rows = RL(db.execute('''
+                SELECT g.id, g.name, g.email, g.phone,
+                       MAX(CASE WHEN s.client_name=? THEN sh.shift_date END) as last_client_date,
+                       MAX(CASE WHEN s.client_name!=? THEN sh.shift_date END) as last_other_date,
+                       COUNT(CASE WHEN s.client_name=? THEN 1 END) as client_shifts_worked
+                FROM guards g
+                JOIN shifts sh ON sh.guard_id=g.id AND sh.cancelled=0 AND sh.clock_out_at IS NOT NULL
+                JOIN sites s ON s.id=sh.site_id
+                WHERE g.active=1
+                GROUP BY g.id
+                HAVING client_shifts_worked > 0
+                   AND (last_client_date IS NULL OR last_client_date < ?)
+                   AND (last_other_date IS NULL OR last_other_date < ?)
+                ORDER BY last_client_date
+            ''', (client_name, client_name, client_name, cutoff, cutoff)).fetchall())
+            db.close(); self.send_json(rows); return
+
         m = re.match(r'^/api/guards/([^/]+)/site-prefs$', path)
         if m:
             db = get_db()
@@ -4679,6 +4712,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             audit(db, s, 'GUARD_CREATE', data['name']); db.commit()
             g = no_secrets(R(db.execute('SELECT * FROM guards WHERE id=?',(gid,)).fetchone())); db.close()
             self.send_json(g, 201); return
+
+        # Bulk deactivate from the client-inactivity-report tool above — never
+        # a hard delete, so this is always reversible (flip 'active' back via
+        # a normal guard edit) and never touches shift/pay/compliance history.
+        if path == '/api/guards/bulk-deactivate':
+            s2 = self.require_admin('manager')
+            if not s2: return
+            ids = data.get('guard_ids')
+            if not isinstance(ids, list) or not ids: self.err('guard_ids required'); return
+            reason = (data.get('reason') or '').strip()[:200]
+            db = get_db()
+            updated = 0
+            for gid in ids:
+                cur = db.execute('UPDATE guards SET active=0 WHERE id=? AND active=1', (gid,))
+                if cur.rowcount:
+                    updated += 1
+                    audit(db, s2, 'GUARD_DEACTIVATE', f"{gid}" + (f": {reason}" if reason else ''))
+            db.commit(); db.close()
+            self.send_json({'ok': True, 'updated': updated}); return
 
         # Set/reset a guard's Guard Portal password — same idea as inviting an
         # admin: generate a temp password, force them to replace it on first

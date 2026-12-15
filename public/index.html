@@ -1940,6 +1940,7 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
               <span>🔍</span>
               <input type="text" id="g-search" placeholder="Search..." oninput="renderGuardsList()">
             </div>
+            <button class="btn btn-ghost btn-sm" onclick="openGuardAuditModal()">🔍 Audit Activity</button>
             <button class="btn btn-ghost btn-sm" onclick="openBulkAddGuardsModal()">📋 Bulk Add</button>
             <button class="btn btn-gold btn-sm" onclick="openGuardModal()">+ Add new</button>
           </div>
@@ -2998,6 +2999,36 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
       <button class="btn btn-ghost" onclick="closeModal('bulk-add-guards-modal')">Cancel</button>
       <button class="btn btn-primary" id="bag-check-btn" onclick="checkBulkAddGuards()">Check Names</button>
       <button class="btn btn-primary hidden" id="bag-create-btn" onclick="submitBulkAddGuards()">Add Guards</button>
+    </div>
+  </div>
+</div>
+
+<!-- Guard Activity Audit — find active guards who've gone quiet on a given
+     client (no completed shift in the window) and aren't currently working
+     anywhere else either, so a roster cleanup never catches someone just
+     busy with other clients. Deactivating is reversible — it never deletes
+     shift/pay/compliance history, unlike the separate anonymize tool. -->
+<div id="guard-audit-modal" class="modal-overlay hidden">
+  <div class="modal" style="max-width:720px">
+    <div class="modal-header"><span class="modal-title">🔍 Guard Activity Audit</span><button class="modal-close" onclick="closeModal('guard-audit-modal')">✕</button></div>
+    <div class="modal-body">
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px">
+        Find active guards who haven't completed a shift for a client recently — and aren't
+        currently working with any other client either — so you can deactivate a stale roster
+        entry instead of tracking it down by hand. Deactivating is reversible.
+      </p>
+      <div class="form-row">
+        <div class="form-group" style="flex:2">
+          <label class="form-label">Client</label>
+          <select id="gad-client" class="form-control"></select>
+        </div>
+        <div class="form-group" style="flex:1">
+          <label class="form-label">No completed shift in at least (weeks)</label>
+          <input type="number" id="gad-weeks" class="form-control" value="8" min="1" max="52">
+        </div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="runGuardAuditReport()">Run Report</button>
+      <div id="gad-results" style="margin-top:16px"></div>
     </div>
   </div>
 </div>
@@ -8546,6 +8577,69 @@ async function resetGuardPassword(id, name){
     renderGuardDetail();
     const emailNote = d.emailed ? ' It has also been emailed to them.' : ' Share it with them directly — it was not emailed.';
     alert(`Temporary password for ${name}:\n\n${d.temp_password}\n\nThey'll be asked to set their own password on first login.${emailNote}`);
+  }catch(e){ toast(e.message,'error'); }
+}
+
+// ── Guard Activity Audit ─────────────────────────────────────────────────────
+// Roster hygiene: find active guards who've gone quiet on one client (no
+// completed shift in the cutoff window) and aren't currently working with
+// any other client either, so someone just busy elsewhere never gets swept
+// up. Deactivating is a reversible flag flip, never a delete.
+async function openGuardAuditModal(){
+  document.getElementById('gad-results').innerHTML = '';
+  try{
+    const sites = await apiFetch('/api/sites');
+    const clients = [...new Set(sites.map(s=>s.client_name).filter(Boolean))].sort();
+    document.getElementById('gad-client').innerHTML = clients.map(c=>
+      `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  }catch(e){ toast(e.message,'error'); }
+  openModal('guard-audit-modal');
+}
+async function runGuardAuditReport(){
+  const client = document.getElementById('gad-client').value;
+  const weeks = parseInt(document.getElementById('gad-weeks').value, 10) || 8;
+  const box = document.getElementById('gad-results');
+  box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Running…</p>';
+  try{
+    const rows = await apiFetch(`/api/guards/client-inactivity-report?client_name=${encodeURIComponent(client)}&weeks=${weeks}`);
+    if(!rows.length){
+      box.innerHTML = '<p style="font-size:13px;color:var(--muted)">No guards match — everyone who has worked with this client has either done so recently, or is currently active with another client.</p>';
+      return;
+    }
+    box.innerHTML = `
+      <p style="font-size:13px;margin-bottom:8px"><strong>${rows.length}</strong> guard(s) haven't completed a shift with
+        <strong>${escapeHtml(client)}</strong> in ${weeks}+ weeks, and aren't currently active with any other client:</p>
+      <div class="tbl-wrap" style="max-height:360px;overflow-y:auto"><table>
+        <thead><tr>
+          <th style="width:30px"><input type="checkbox" id="gad-check-all" checked
+              onchange="document.querySelectorAll('.gad-row-check').forEach(c=>c.checked=this.checked)"></th>
+          <th>Guard</th><th>Last worked here</th><th>Last worked elsewhere</th>
+        </tr></thead>
+        <tbody>${rows.map(r=>`<tr>
+          <td><input type="checkbox" class="gad-row-check" data-id="${r.id}" checked></td>
+          <td>${escapeHtml(r.name)}</td>
+          <td>${r.last_client_date || 'Never'}</td>
+          <td>${r.last_other_date || 'Never'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      <button class="btn btn-red btn-sm" style="margin-top:12px" onclick="deactivateAuditedGuards()">Deactivate Selected</button>
+    `;
+  }catch(e){ box.innerHTML = ''; toast(e.message,'error'); }
+}
+async function deactivateAuditedGuards(){
+  const client = document.getElementById('gad-client').value;
+  const weeks = parseInt(document.getElementById('gad-weeks').value, 10) || 8;
+  const ids = [...document.querySelectorAll('.gad-row-check:checked')].map(c=>c.dataset.id);
+  if(!ids.length){ toast('Nothing selected','error'); return; }
+  if(!confirm(`Deactivate ${ids.length} guard(s) who haven't worked with ${client} in ${weeks}+ weeks?\n\nThis is reversible — their shift, pay and compliance history is kept, and any of them can be reactivated later from their profile.`)) return;
+  try{
+    const result = await apiFetch('/api/guards/bulk-deactivate', {method:'POST', body: JSON.stringify({
+      guard_ids: ids, reason: `Inactive at ${client} for ${weeks}+ weeks`
+    })});
+    toast(`Deactivated ${result.updated} guard(s)`,'success');
+    closeModal('guard-audit-modal');
+    guardsFull = await apiFetch('/api/guards/all');
+    renderGuardsList();
   }catch(e){ toast(e.message,'error'); }
 }
 
