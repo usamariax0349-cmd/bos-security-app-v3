@@ -1003,6 +1003,7 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
    GUARDS (master-detail employee profile)
 ════════════════════════════════════════ */
 .gd-layout{display:grid;grid-template-columns:320px 1fr;gap:20px;align-items:start}
+.avail-toggle-mobile-only{display:none}
 .gd-list-panel{padding:0;overflow:hidden}
 .gd-list-head{display:flex;gap:10px;padding:16px 16px 12px;align-items:center;flex-wrap:wrap}
 .gd-list-head .search-bar input{min-width:0}
@@ -1038,6 +1039,20 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
 .gd-comp-table th{background:var(--navy);color:#fff;padding:8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.03em}
 .gd-comp-table td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
 .gd-comp-table input[type=text],.gd-comp-table input[type=date],.gd-comp-table input[type=number]{font-size:12px;padding:4px 6px;background:var(--bg);border:1.5px solid var(--border);border-radius:6px}
+/* 8 dense columns of mostly-text-input cells don't fit a phone screen —
+   below the breakpoint, each row becomes its own card with the column
+   header shown as a label beside the value instead of sideways scrolling
+   through a table. Requires a data-label on every <td> (set where the
+   table is rendered); doesn't touch desktop at all. */
+@media(max-width:640px){
+  .gd-comp-table thead{display:none}
+  .gd-comp-table, .gd-comp-table tbody, .gd-comp-table tr, .gd-comp-table td{display:block;width:100%}
+  .gd-comp-table tr{margin-bottom:10px;border:1px solid var(--border);border-radius:8px;padding:4px 10px;background:#fff}
+  .gd-comp-table td{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border)}
+  .gd-comp-table tr td:last-child{border-bottom:none}
+  .gd-comp-table td::before{content:attr(data-label);font-weight:700;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.03em;flex-shrink:0}
+  .gd-comp-table td input[type=text],.gd-comp-table td input[type=date],.gd-comp-table td input[type=number]{flex:1;min-width:0;max-width:60%}
+}
 .gd-leave-row{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
 .gd-cal-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:14px}
 .gd-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden}
@@ -1049,6 +1064,13 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
 .gd-cal-shift{background:var(--navy);color:#fff;border-radius:4px;padding:2px 4px;font-size:9px;margin-bottom:2px;line-height:1.3}
 @media(max-width:900px){
   .gd-layout{grid-template-columns:1fr}
+  /* The weekly availability grid above the guard list is a lot of vertical
+     space to scroll through on a phone just to get to the guards — collapse
+     it by default on narrow screens, one tap away via the toggle button,
+     rather than changing what's on the tab at all (desktop is unaffected). */
+  .avail-toggle-mobile-only{display:inline-flex}
+  #avail-body{display:none}
+  #avail-body.avail-open{display:block}
 }
 
 /* ════════════════════════════════════════
@@ -1859,12 +1881,14 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
         <div class="section-head">
           <span class="section-title">📅 This Week's Availability</span>
           <div style="display:flex;align-items:center;gap:8px">
+            <button class="btn btn-ghost btn-sm avail-toggle-mobile-only" id="avail-toggle-btn" onclick="toggleAvailBody()">▸ Show</button>
             <button class="btn btn-ghost btn-sm" onclick="availGoToday()">Today</button>
             <button class="btn btn-ghost btn-sm" onclick="availShiftWeek(-1)">‹</button>
             <span class="sched-range-label" id="avail-range-label"></span>
             <button class="btn btn-ghost btn-sm" onclick="availShiftWeek(1)">›</button>
           </div>
         </div>
+        <div id="avail-body">
         <p style="padding:0 20px 12px;font-size:12px;color:var(--muted)">Click <strong style="color:var(--green)">Free</strong> or a <strong style="color:var(--gold)">Free from</strong> tag to schedule a shift (site + times, pre-filled from their start of availability) · click a <strong style="color:var(--navy)">shift</strong> to edit or delete it · hover a cell for <strong>🕒</strong> to set availability. Pick a date to check just that day.</p>
         <div class="gd-status-toggle" style="padding:0 20px 12px;border-bottom:none;flex-wrap:wrap;align-items:center">
           <button class="gd-status-btn active" id="avail-filter-all" onclick="setAvailFilter('all')">All Guards</button>
@@ -1888,6 +1912,7 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
             <thead></thead>
             <tbody id="avail-tbody"></tbody>
           </table>
+        </div>
         </div>
       </div>
       <div class="gd-layout">
@@ -7530,6 +7555,11 @@ let availDays = [];
 let availShifts = [], availLeave = [];
 function availGoToday(){ availWeekStart = mondayOf(new Date()); availDays=[]; loadAvailability(); }
 function availShiftWeek(delta){ availWeekStart = new Date(availWeekStart.getTime()+delta*7*86400000); availDays=[]; loadAvailability(); }
+function toggleAvailBody(){
+  const body = document.getElementById('avail-body');
+  const open = body.classList.toggle('avail-open');
+  document.getElementById('avail-toggle-btn').textContent = open ? '▾ Hide' : '▸ Show';
+}
 function setAvailFilter(mode){
   availFilter = mode;
   ['working','free','leave','all'].forEach(m=>document.getElementById(`avail-filter-${m}`).classList.toggle('active', m===mode));
@@ -8068,17 +8098,17 @@ async function renderGuardComplianceTab(){
         <thead><tr><th></th><th>Description</th><th>Reference #</th><th>Expiry Date</th><th>Reminder</th><th>Critical</th><th>File</th><th>Show to Customer</th></tr></thead>
         <tbody>
           ${guardCompliance.map(c=>`<tr>
-            <td><input type="checkbox" ${c.checked?'checked':''} onchange="saveComplianceField('${c.item_id}','checked',this.checked?1:0)"></td>
-            <td>${c.name}</td>
-            <td><input type="text" value="${c.reference_no||''}" onblur="saveComplianceField('${c.item_id}','reference_no',this.value)"></td>
-            <td><input type="date" value="${c.expiry_date||''}" onchange="saveComplianceField('${c.item_id}','expiry_date',this.value)"></td>
-            <td><input type="number" style="width:60px" value="${c.reminder_days||60}" onchange="saveComplianceField('${c.item_id}','reminder_days',this.value)"></td>
-            <td style="text-align:center"><input type="checkbox" ${c.critical?'checked':''} onchange="saveComplianceField('${c.item_id}','critical',this.checked?1:0)"></td>
-            <td style="white-space:nowrap">
+            <td data-label="Held"><input type="checkbox" ${c.checked?'checked':''} onchange="saveComplianceField('${c.item_id}','checked',this.checked?1:0)"></td>
+            <td data-label="Description">${c.name}</td>
+            <td data-label="Reference #"><input type="text" value="${c.reference_no||''}" onblur="saveComplianceField('${c.item_id}','reference_no',this.value)"></td>
+            <td data-label="Expiry Date"><input type="date" value="${c.expiry_date||''}" onchange="saveComplianceField('${c.item_id}','expiry_date',this.value)"></td>
+            <td data-label="Reminder"><input type="number" style="width:60px" value="${c.reminder_days||60}" onchange="saveComplianceField('${c.item_id}','reminder_days',this.value)"></td>
+            <td data-label="Critical" style="text-align:center"><input type="checkbox" ${c.critical?'checked':''} onchange="saveComplianceField('${c.item_id}','critical',this.checked?1:0)"></td>
+            <td data-label="File" style="white-space:nowrap">
               <label class="btn btn-xs btn-ghost" style="cursor:pointer">Attach<input type="file" style="display:none" onchange="uploadComplianceFile('${c.item_id}',this)"></label>
               ${c.file_filename?`<button class="btn btn-xs btn-ghost" onclick="window.open('/uploads/${c.file_filename}','_blank')">View</button>`:''}
             </td>
-            <td style="text-align:center"><input type="checkbox" ${c.show_to_customer?'checked':''} onchange="saveComplianceField('${c.item_id}','show_to_customer',this.checked?1:0)"></td>
+            <td data-label="Show to Customer" style="text-align:center"><input type="checkbox" ${c.show_to_customer?'checked':''} onchange="saveComplianceField('${c.item_id}','show_to_customer',this.checked?1:0)"></td>
           </tr>`).join('')}
         </tbody>
       </table>
