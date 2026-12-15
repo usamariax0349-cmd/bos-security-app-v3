@@ -83,6 +83,12 @@ with each other even though they share one server and one DB.
   succeeds but the audit log flags it) and, at the browser level, that both
   bulk-import tools default a re-uploaded, already-scheduled row to
   unchecked instead of re-creating it.
+- **`test_mobile_guards_view.py`** — the admin Guards tab at a phone-width
+  viewport: the weekly availability grid collapses by default (one tap to
+  expand) instead of pushing the guard list down the page, that collapse
+  behavior is a no-op at desktop width, and the Licences/Compliance table's
+  8 columns stack into labeled cards instead of only fitting via sideways
+  scrolling.
 
 ## What's deliberately not covered
 
