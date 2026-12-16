@@ -111,6 +111,16 @@ with each other even though they share one server and one DB.
   guard with no history at the client at all never appears; and that bulk
   deactivation only flips the `active` flag (audited, and reversible via a
   normal guard edit) rather than deleting anything, gated to manager role.
+  Also covers the same modal's second tool, `POST
+  /api/guards/reconcile-by-name`, for when the app's own shift history
+  doesn't go back far enough: an admin pastes in an external worked-shift
+  record (e.g. invoices) and this finds active guards matching none of
+  those names. Covers: an exact name match keeps a guard off the
+  deactivation list; a reordered name (e.g. "Singh Harkirat" vs "Harkirat
+  Singh") still matches; a guard matching nobody on the list is flagged;
+  a pasted name with no matching guard is reported back rather than
+  silently dropped; and the endpoint is gated to manager role and rejects
+  an empty list.
 
 ## What's deliberately not covered
 

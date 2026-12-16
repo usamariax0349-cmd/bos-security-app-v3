@@ -178,3 +178,89 @@ def test_bulk_deactivate_requires_manager_role(api, guard_with_password):
 
     status, body = api.call("POST", "/api/guards/bulk-deactivate", {"guard_ids": ["whatever"]}, token=guard_token)
     assert status in (401, 403), body
+
+
+# ── Reconcile against an external worked-shift list (e.g. invoices) ────────
+# For when the app's own shift history doesn't cover the window an admin
+# needs — POST /api/guards/reconcile-by-name takes a pasted list of names
+# who are known to have worked recently and reports which active guards
+# match none of them. It never writes anything itself; deactivating the
+# result goes through the same bulk-deactivate endpoint as the shift-based
+# report above.
+
+def test_exact_name_match_is_not_flagged(api, admin_token):
+    status, g = api.call(
+        "POST", "/api/guards",
+        {"name": "Reconcile Exact Match", "phone": "0400000000", "email": "reconcile-exact@bos-tests.local", "base_rate": 30},
+        token=admin_token,
+    )
+    assert status in (200, 201), g
+
+    status, res = api.call(
+        "POST", "/api/guards/reconcile-by-name",
+        {"worked_names": ["Reconcile Exact Match"]}, token=admin_token,
+    )
+    assert status == 200, res
+    assert any(m["id"] == g["id"] and m["match_type"] == "exact" for m in res["matched"])
+    assert all(u["id"] != g["id"] for u in res["unmatched"])
+
+
+def test_reordered_name_still_matches(api, admin_token):
+    status, g = api.call(
+        "POST", "/api/guards",
+        {"name": "Singh Harkirat", "phone": "0400000000", "email": "reconcile-reorder@bos-tests.local", "base_rate": 30},
+        token=admin_token,
+    )
+    assert status in (200, 201), g
+
+    status, res = api.call(
+        "POST", "/api/guards/reconcile-by-name",
+        {"worked_names": ["Harkirat Singh"]}, token=admin_token,
+    )
+    assert status == 200, res
+    assert any(m["id"] == g["id"] and m["match_type"] == "same_words" for m in res["matched"])
+    assert all(u["id"] != g["id"] for u in res["unmatched"])
+
+
+def test_guard_with_no_match_anywhere_is_flagged_unmatched(api, admin_token):
+    status, g = api.call(
+        "POST", "/api/guards",
+        {"name": "Nobody Worked This Name", "phone": "0400000000", "email": "reconcile-none@bos-tests.local", "base_rate": 30},
+        token=admin_token,
+    )
+    assert status in (200, 201), g
+
+    status, res = api.call(
+        "POST", "/api/guards/reconcile-by-name",
+        {"worked_names": ["Completely Different Person"]}, token=admin_token,
+    )
+    assert status == 200, res
+    assert any(u["id"] == g["id"] for u in res["unmatched"])
+    assert all(m["id"] != g["id"] for m in res["matched"])
+
+
+def test_worked_name_with_no_guard_record_is_reported(api, admin_token):
+    status, res = api.call(
+        "POST", "/api/guards/reconcile-by-name",
+        {"worked_names": ["Totally Unknown Person Xyz"]}, token=admin_token,
+    )
+    assert status == 200, res
+    assert "Totally Unknown Person Xyz" in res["not_found_names"]
+
+
+def test_reconcile_requires_manager_role(api, guard_with_password):
+    _, email, password = guard_with_password
+    status, login = api.call("POST", "/api/guard/login", {"email": email, "password": password})
+    assert status == 200
+    guard_token = login["token"]
+
+    status, body = api.call(
+        "POST", "/api/guards/reconcile-by-name",
+        {"worked_names": ["Whoever"]}, token=guard_token,
+    )
+    assert status in (401, 403), body
+
+
+def test_reconcile_rejects_empty_list(api, admin_token):
+    status, body = api.call("POST", "/api/guards/reconcile-by-name", {"worked_names": []}, token=admin_token)
+    assert status == 400, body
