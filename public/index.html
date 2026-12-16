@@ -3029,6 +3029,21 @@ button.stat-card:hover .stat-lbl{color:var(--navy)}
       </div>
       <button class="btn btn-primary btn-sm" onclick="runGuardAuditReport()">Run Report</button>
       <div id="gad-results" style="margin-top:16px"></div>
+
+      <div style="margin:22px 0 0;border-top:1px solid var(--border);padding-top:16px">
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px">
+          If the app's own shift history doesn't go back far enough, reconcile against an
+          external worked-shift record instead (e.g. client invoices) — paste in everyone
+          who's actually worked recently, one name per line, and this finds active guards who
+          match <strong>none</strong> of them. Any match at all, even a close one, keeps a guard active.
+        </p>
+        <div class="form-group">
+          <label class="form-label">Guards who've worked recently (one name per line)</label>
+          <textarea id="gad-names" class="form-control" rows="6" placeholder="Jane Smith&#10;John Doe&#10;..."></textarea>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="runGuardNameReconcile()">Check Roster</button>
+        <div id="gadn-results" style="margin-top:16px"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -8638,6 +8653,63 @@ async function deactivateAuditedGuards(){
     })});
     toast(`Deactivated ${result.updated} guard(s)`,'success');
     closeModal('guard-audit-modal');
+    guardsFull = await apiFetch('/api/guards/all');
+    renderGuardsList();
+  }catch(e){ toast(e.message,'error'); }
+}
+// Roster reconciliation against a pasted worked-shift list (e.g. invoices),
+// for when the app's own shift history doesn't cover the window needed.
+// Matching on the server is deliberately permissive — any match at all,
+// even a fuzzy one, keeps a guard active; only guards matching nobody on
+// the list show up here as deactivation candidates.
+async function runGuardNameReconcile(){
+  const names = document.getElementById('gad-names').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const box = document.getElementById('gadn-results');
+  if(!names.length){ toast('Paste at least one name','error'); return; }
+  box.innerHTML = '<p style="font-size:13px;color:var(--muted)">Checking…</p>';
+  try{
+    const res = await apiFetch('/api/guards/reconcile-by-name', {method:'POST', body: JSON.stringify({worked_names: names})});
+    const fuzzy = res.matched.filter(m=>m.match_type!=='exact');
+    box.innerHTML = `
+      <p style="font-size:13px;margin-bottom:8px">
+        <strong>${res.matched.length}</strong> active guard(s) matched someone on your list and will stay active${fuzzy.length?` (including <strong>${fuzzy.length}</strong> close match${fuzzy.length===1?'':'es'} worth a glance)`:''}.
+        <strong>${res.unmatched.length}</strong> active guard(s) matched nobody on the list.
+      </p>
+      ${fuzzy.length? `<details style="margin-bottom:10px"><summary style="cursor:pointer;font-size:13px">Review ${fuzzy.length} close match${fuzzy.length===1?'':'es'}</summary>
+        <div class="tbl-wrap" style="max-height:200px;overflow-y:auto;margin-top:8px"><table>
+          <thead><tr><th>Guard (in app)</th><th>Matched to (from your list)</th><th>Confidence</th></tr></thead>
+          <tbody>${fuzzy.map(m=>`<tr><td>${escapeHtml(m.name)}</td><td>${escapeHtml(m.matched_as)}</td><td>${m.match_type==='same_words'?'same words, different order':Math.round(m.score*100)+'%'}</td></tr>`).join('')}</tbody>
+        </table></div></details>` : ''}
+      ${res.unmatched.length? `
+      <div class="tbl-wrap" style="max-height:360px;overflow-y:auto"><table>
+        <thead><tr>
+          <th style="width:30px"><input type="checkbox" id="gadn-check-all" checked
+              onchange="document.querySelectorAll('.gadn-row-check').forEach(c=>c.checked=this.checked)"></th>
+          <th>Guard</th>
+        </tr></thead>
+        <tbody>${res.unmatched.map(g=>`<tr>
+          <td><input type="checkbox" class="gadn-row-check" data-id="${g.id}" checked></td>
+          <td>${escapeHtml(g.name)}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      <button class="btn btn-red btn-sm" style="margin-top:12px" onclick="deactivateReconciledGuards()">Deactivate Selected (${res.unmatched.length})</button>
+      ` : '<p style="font-size:13px;color:var(--muted)">Every active guard matched someone on your list — nothing to deactivate.</p>'}
+      ${res.not_found_names.length? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px">${res.not_found_names.length} name(s) on your list didn't match any guard in the app</summary>
+        <p style="font-size:12px;color:var(--muted);margin-top:6px">${res.not_found_names.map(escapeHtml).join(', ')}</p></details>` : ''}
+    `;
+  }catch(e){ box.innerHTML = ''; toast(e.message,'error'); }
+}
+async function deactivateReconciledGuards(){
+  const ids = [...document.querySelectorAll('.gadn-row-check:checked')].map(c=>c.dataset.id);
+  if(!ids.length){ toast('Nothing selected','error'); return; }
+  if(!confirm(`Deactivate ${ids.length} guard(s) who matched nobody on your worked-shift list?\n\nThis is reversible — their shift, pay and compliance history is kept, and any of them can be reactivated later from their profile.`)) return;
+  try{
+    const result = await apiFetch('/api/guards/bulk-deactivate', {method:'POST', body: JSON.stringify({
+      guard_ids: ids, reason: 'Not found in reconciled worked-shift list'
+    })});
+    toast(`Deactivated ${result.updated} guard(s)`,'success');
+    document.getElementById('gadn-results').innerHTML = '';
+    document.getElementById('gad-names').value = '';
     guardsFull = await apiFetch('/api/guards/all');
     renderGuardsList();
   }catch(e){ toast(e.message,'error'); }

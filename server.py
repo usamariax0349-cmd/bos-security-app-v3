@@ -5,7 +5,7 @@ Production | Multi-Admin | Roles | Audit Log | v3.0
 Run:  py server.py  →  http://localhost:5000
 """
 
-import http.server, json, sqlite3, os, uuid, base64, re, io, csv, hashlib, secrets, math, time, threading, hmac, struct
+import http.server, json, sqlite3, os, uuid, base64, re, io, csv, hashlib, secrets, math, time, threading, hmac, struct, difflib
 import logging, sys
 import smtplib
 from email.mime.text import MIMEText
@@ -1748,6 +1748,12 @@ def no_secrets(g):
 def no_secrets_list(rows):
     for g in rows: no_secrets(g)
     return rows
+
+def _normalize_person_name(s):
+    return re.sub(r'\s+', ' ', re.sub(r'[^a-z0-9\s]', '', (s or '').lower())).strip()
+
+def _name_tokens(s):
+    return frozenset(_normalize_person_name(s).split())
 
 def audit(conn, session, action, details=''):
     conn.execute('INSERT INTO audit_log (id,admin_id,admin_name,action,details) VALUES (?,?,?,?,?)',
@@ -4712,6 +4718,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
             audit(db, s, 'GUARD_CREATE', data['name']); db.commit()
             g = no_secrets(R(db.execute('SELECT * FROM guards WHERE id=?',(gid,)).fetchone())); db.close()
             self.send_json(g, 201); return
+
+        # Roster reconciliation against an external worked-shift record (e.g.
+        # client invoices) when the app's own shift history doesn't cover the
+        # window needed — the admin pastes in everyone who's actually worked
+        # recently and this finds which currently-active guards match NONE of
+        # them. Matching is deliberately permissive (exact normalized name,
+        # then same tokens in any order, then a high-similarity fuzzy match)
+        # since the point is to never falsely flag someone who did work — a
+        # name that's merely *similar* to no one on the list is the only safe
+        # thing to call a non-match. This never writes anything; the admin
+        # reviews the result and deactivates via bulk-deactivate above.
+        if path == '/api/guards/reconcile-by-name':
+            s2 = self.require_admin('manager')
+            if not s2: return
+            worked = data.get('worked_names')
+            if not isinstance(worked, list) or not worked: self.err('worked_names required'); return
+            worked = [n for n in worked if isinstance(n, str) and n.strip()]
+            if not worked: self.err('worked_names required'); return
+            by_norm = {}
+            by_tokens = {}
+            for n in worked:
+                by_norm.setdefault(_normalize_person_name(n), n)
+                by_tokens.setdefault(_name_tokens(n), n)
+            db = get_db()
+            guards = RL(db.execute('SELECT id, name FROM guards WHERE active=1 ORDER BY name').fetchall())
+            db.close()
+            matched, unmatched = [], []
+            used = set()
+            for g in guards:
+                gnorm = _normalize_person_name(g['name'])
+                gtok = _name_tokens(g['name'])
+                if gnorm in by_norm:
+                    hit = by_norm[gnorm]; matched.append({'id': g['id'], 'name': g['name'], 'match_type': 'exact', 'matched_as': hit}); used.add(hit); continue
+                if gtok and gtok in by_tokens:
+                    hit = by_tokens[gtok]; matched.append({'id': g['id'], 'name': g['name'], 'match_type': 'same_words', 'matched_as': hit}); used.add(hit); continue
+                best_score, best_hit = 0.0, None
+                for n in worked:
+                    score = difflib.SequenceMatcher(None, gnorm, _normalize_person_name(n)).ratio()
+                    if score > best_score: best_score, best_hit = score, n
+                if best_score >= 0.88:
+                    matched.append({'id': g['id'], 'name': g['name'], 'match_type': 'fuzzy', 'matched_as': best_hit, 'score': round(best_score, 2)}); used.add(best_hit)
+                else:
+                    unmatched.append({'id': g['id'], 'name': g['name']})
+            not_found_names = [n for n in worked if n not in used]
+            self.send_json({'matched': matched, 'unmatched': unmatched, 'not_found_names': not_found_names}); return
 
         # Bulk deactivate from the client-inactivity-report tool above — never
         # a hard delete, so this is always reversible (flip 'active' back via
